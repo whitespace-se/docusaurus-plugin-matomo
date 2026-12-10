@@ -65,7 +65,7 @@ module.exports = {
 | Option                  | Type    | Required | Default        | Description                                       |
 | ----------------------- | ------- | -------- | -------------- | ------------------------------------------------- |
 | `siteId`                | string  | Yes\*    | -              | Your Matomo site ID                               |
-| `matomoUrl`             | string  | Yes      | -              | Your Matomo instance URL (without trailing slash) |
+| `matomoUrl`             | string  | Yes      | -              | Your Matomo instance URL                          |
 | `tagManagerContainerId` | string  | No       | -              | Matomo Tag Manager container ID                   |
 | `trackingEnabled`       | boolean | No       | `true`         | Enable/disable tracking                           |
 | `respectDoNotTrack`     | boolean | No       | `true`         | Respect Do Not Track browser setting              |

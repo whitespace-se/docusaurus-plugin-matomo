@@ -1,8 +1,8 @@
 export interface MatomoConfig {
-  /** Matomo site ID */
-  siteId: string;
+  /** Matomo site ID (required unless tagManagerContainerId is set) */
+  siteId?: string;
   
-  /** Matomo instance URL (without trailing slash) */
+  /** Matomo instance URL (a trailing slash is ignored) */
   matomoUrl: string;
   
   /** Matomo Tag Manager container ID (optional) */

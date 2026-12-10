@@ -36,3 +36,6 @@ coverage/
 # Temp
 tmp/
 temp/
+
+# tdd-guard test results
+.claude/tdd-guard/

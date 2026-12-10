@@ -1,10 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import clientModule from './client';
 
 describe('client module', () => {
   beforeEach(() => {
     // Reset window._paq before each test
     delete (window as any)._paq;
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('should not track on initial page load', () => {
@@ -15,6 +20,8 @@ describe('client module', () => {
     const previousLocation = null;
 
     clientModule.onRouteDidUpdate?.({ location, previousLocation } as any);
+
+    vi.runAllTimers();
 
     expect(mockPaq).not.toHaveBeenCalled();
   });
@@ -27,6 +34,8 @@ describe('client module', () => {
     const previousLocation = { pathname: '/old-page', search: '', hash: '' };
 
     clientModule.onRouteDidUpdate?.({ location, previousLocation } as any);
+
+    vi.runAllTimers();
 
     expect(mockPaq).toHaveBeenCalledWith(['setCustomUrl', '/new-page']);
     expect(mockPaq).toHaveBeenCalledWith(['setDocumentTitle', document.title]);
@@ -42,6 +51,8 @@ describe('client module', () => {
 
     clientModule.onRouteDidUpdate?.({ location, previousLocation } as any);
 
+    vi.runAllTimers();
+
     expect(mockPaq).toHaveBeenCalledWith(['setCustomUrl', '/page?new=param']);
     expect(mockPaq).toHaveBeenCalledWith(['trackPageView']);
   });
@@ -54,6 +65,7 @@ describe('client module', () => {
     // Should not throw
     expect(() => {
       clientModule.onRouteDidUpdate?.({ location, previousLocation } as any);
+      vi.runAllTimers();
     }).not.toThrow();
   });
 
@@ -66,6 +78,7 @@ describe('client module', () => {
 
     expect(() => {
       clientModule.onRouteDidUpdate?.({ location, previousLocation } as any);
+      vi.runAllTimers();
     }).not.toThrow();
   });
 
@@ -78,6 +91,43 @@ describe('client module', () => {
 
     clientModule.onRouteDidUpdate?.({ location, previousLocation } as any);
 
+    vi.runAllTimers();
+
     expect(mockPaq).toHaveBeenCalledWith(['setCustomUrl', '']);
+  });
+
+  it('should report the title set after the route update, and the referrer', () => {
+    const mockPaq = vi.fn();
+    (window as any)._paq = { push: mockPaq };
+    document.title = 'Old page';
+
+    const location = { pathname: '/new-page', search: '', hash: '' };
+    const previousLocation = { pathname: '/old-page', search: '?a=1', hash: '' };
+
+    clientModule.onRouteDidUpdate?.({ location, previousLocation } as any);
+    expect(mockPaq).not.toHaveBeenCalled();
+
+    // Docusaurus updates the title after onRouteDidUpdate has fired
+    document.title = 'New page';
+    vi.runAllTimers();
+
+    expect(mockPaq.mock.calls.map(([command]) => command)).toEqual([
+      ['setReferrerUrl', '/old-page?a=1'],
+      ['setCustomUrl', '/new-page'],
+      ['setDocumentTitle', 'New page'],
+      ['trackPageView'],
+    ]);
+  });
+
+  it('should not track when the URL did not change', () => {
+    const mockPaq = vi.fn();
+    (window as any)._paq = { push: mockPaq };
+
+    const location = { pathname: '/page', search: '', hash: '#a' };
+
+    clientModule.onRouteDidUpdate?.({ location, previousLocation: { ...location } } as any);
+    vi.runAllTimers();
+
+    expect(mockPaq).not.toHaveBeenCalled();
   });
 });

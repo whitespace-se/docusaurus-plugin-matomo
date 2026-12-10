@@ -1,13 +1,25 @@
 import type { LoadContext, Plugin } from '@docusaurus/types';
 import type { MatomoPluginOptions } from './types';
 
+type AdditionalTracker = { siteId: string; trackerUrl: string };
+
+/**
+ * Serialize a value as a JavaScript literal that is safe to embed in an
+ * inline <script> tag (no quote breakouts, no premature </script>).
+ */
+function js(value: unknown): string {
+  return JSON.stringify(String(value)).replace(
+    /[<\u2028\u2029]/g,
+    (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')
+  );
+}
+
 export default function pluginMatomo(
-  context: LoadContext,
+  _context: LoadContext,
   options: MatomoPluginOptions
 ): Plugin<void> {
   const {
     siteId,
-    matomoUrl,
     tagManagerContainerId,
     trackingEnabled = true,
     respectDoNotTrack = true,
@@ -19,8 +31,12 @@ export default function pluginMatomo(
     debug = false,
   } = options;
 
+  // Tolerate trailing slashes so we never emit "https://host//matomo.js"
+  const matomoUrl = options.matomoUrl ? String(options.matomoUrl).replace(/\/+$/, '') : '';
+
   // Validate required options
-  if (!siteId && !tagManagerContainerId) {
+  const hasTarget = Boolean(siteId || tagManagerContainerId);
+  if (!hasTarget) {
     console.warn('Matomo plugin: Either siteId or tagManagerContainerId is required');
   }
   if (!matomoUrl) {
@@ -28,7 +44,8 @@ export default function pluginMatomo(
   }
 
   const isProd = process.env.NODE_ENV === 'production';
-  const shouldTrack = (isProd || debug) && trackingEnabled;
+  // Never inject a script pointing at "undefined/matomo.js"
+  const shouldTrack = (isProd || debug) && trackingEnabled && hasTarget && Boolean(matomoUrl);
 
   return {
     name: 'docusaurus-plugin-matomo',
@@ -45,7 +62,7 @@ export default function pluginMatomo(
       const scriptContent = tagManagerContainerId
         ? generateTagManagerScript(tagManagerContainerId, matomoUrl)
         : generateTrackingScript({
-            siteId,
+            siteId: siteId as string,
             matomoUrl,
             respectDoNotTrack,
             disableCookies,
@@ -68,14 +85,12 @@ export default function pluginMatomo(
 }
 
 function generateTagManagerScript(containerId: string, matomoUrl: string): string {
-  return `
-    var _mtm = window._mtm = window._mtm || [];
-    _mtm.push({'mtm.startTime': (new Date().getTime()), 'event': 'mtm.Start'});
-    (function() {
-      var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
-      g.type='text/javascript'; g.async=true; g.src='${matomoUrl}/js/container_${containerId}.js'; s.parentNode.insertBefore(g,s);
-    })();
-  `;
+  const src = js(`${matomoUrl}/js/container_${containerId}.js`);
+  return [
+    'var _mtm=window._mtm=window._mtm||[];',
+    "_mtm.push({'mtm.startTime':(new Date().getTime()),'event':'mtm.Start'});",
+    `(function(){var d=document,g=d.createElement('script'),s=d.getElementsByTagName('script')[0];g.async=true;g.src=${src};s.parentNode.insertBefore(g,s);})();`,
+  ].join('\n');
 }
 
 function generateTrackingScript({
@@ -95,42 +110,35 @@ function generateTrackingScript({
   anonymizeIp: boolean;
   phpScript: string;
   jsScript: string;
-  additionalTrackers?: Array<{ siteId: string; trackerUrl: string }>;
+  additionalTrackers?: AdditionalTracker[];
 }): string {
-  const commands = [];
+  const lines = ['var _paq=window._paq=window._paq||[];'];
 
   if (respectDoNotTrack) {
-    commands.push("_paq.push(['setDoNotTrack', true]);");
+    lines.push("_paq.push(['setDoNotTrack',true]);");
   }
 
   if (disableCookies) {
-    commands.push("_paq.push(['disableCookies']);");
+    lines.push("_paq.push(['disableCookies']);");
   }
 
   if (anonymizeIp) {
-    commands.push("_paq.push(['anonymizeIp']);");
+    lines.push("_paq.push(['anonymizeIp']);");
   }
 
-  // Add additional trackers
-  if (additionalTrackers && additionalTrackers.length > 0) {
-    additionalTrackers.forEach(({ siteId: additionalSiteId, trackerUrl }) => {
-      commands.push(`_paq.push(['addTracker', '${trackerUrl}', '${additionalSiteId}']);`);
-    });
-  }
+  additionalTrackers?.forEach(({ siteId: additionalSiteId, trackerUrl }) => {
+    lines.push(`_paq.push(['addTracker',${js(trackerUrl)},${js(additionalSiteId)}]);`);
+  });
 
-  return `
-    var _paq = window._paq = window._paq || [];
-    ${commands.join('\n    ')}
-    _paq.push(['trackPageView']);
-    _paq.push(['enableLinkTracking']);
-    _paq.push(['setTrackerUrl', '${matomoUrl}/${phpScript}']);
-    _paq.push(['setSiteId', '${siteId}']);
-    (function() {
-      var u="${matomoUrl}/";
-      var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
-      g.type='text/javascript'; g.async=true; g.src=u+'${jsScript}'; s.parentNode.insertBefore(g,s);
-    })();
-  `;
+  lines.push(
+    "_paq.push(['trackPageView']);",
+    "_paq.push(['enableLinkTracking']);",
+    `_paq.push(['setTrackerUrl',${js(`${matomoUrl}/${phpScript}`)}]);`,
+    `_paq.push(['setSiteId',${js(siteId)}]);`,
+    `(function(){var d=document,g=d.createElement('script'),s=d.getElementsByTagName('script')[0];g.async=true;g.src=${js(`${matomoUrl}/${jsScript}`)};s.parentNode.insertBefore(g,s);})();`
+  );
+
+  return lines.join('\n');
 }
 
-export type { MatomoPluginOptions } from './types';
+export type { MatomoConfig, MatomoPluginOptions } from './types';

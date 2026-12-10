@@ -6,9 +6,7 @@ export default defineConfig({
     environment: 'jsdom',
     reporters: [
       "default",
-      new VitestReporter(
-        "/Users/jdg/Development/whitespace-se/docusaurus-plugin-matomo"
-      ),
+      new VitestReporter(import.meta.dirname),
     ],
   },
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import pluginMatomo from './index';
 import type { LoadContext } from '@docusaurus/types';
 import type { MatomoPluginOptions } from './types';
@@ -94,7 +94,7 @@ describe('pluginMatomo', () => {
     expect(htmlTags?.headTags?.[0].tagName).toBe('script');
     expect(htmlTags?.headTags?.[0].innerHTML).toContain('_paq');
     expect(htmlTags?.headTags?.[0].innerHTML).toContain('setSiteId');
-    expect(htmlTags?.headTags?.[0].innerHTML).toContain("'1'");
+    expect(htmlTags?.headTags?.[0].innerHTML).toContain(`['setSiteId',"1"]`);
     
     process.env.NODE_ENV = originalEnv;
   });
@@ -183,5 +183,64 @@ describe('pluginMatomo', () => {
     expect(consoleSpy).toHaveBeenCalledWith('Matomo plugin: matomoUrl is required');
     
     consoleSpy.mockRestore();
+  });
+
+  describe('script generation', () => {
+    const originalEnv = process.env.NODE_ENV;
+
+    afterEach(() => {
+      process.env.NODE_ENV = originalEnv;
+      vi.restoreAllMocks();
+    });
+
+    const scriptFor = (options: Partial<MatomoPluginOptions>) => {
+      process.env.NODE_ENV = 'production';
+      const plugin = pluginMatomo(mockContext, options as MatomoPluginOptions);
+      return plugin.injectHtmlTags?.()?.headTags?.[0]?.innerHTML as string | undefined;
+    };
+
+    it('should ignore trailing slashes in matomoUrl', () => {
+      const script = scriptFor({ siteId: '1', matomoUrl: 'https://analytics.example.com//' });
+
+      expect(script).toContain('"https://analytics.example.com/matomo.php"');
+      expect(script).toContain('"https://analytics.example.com/matomo.js"');
+    });
+
+    it('should escape option values embedded in the inline script', () => {
+      const script = scriptFor({
+        siteId: `1']);alert(1);//`,
+        matomoUrl: 'https://analytics.example.com/</script><script>alert(1)',
+      });
+
+      expect(script).not.toContain('</script>');
+      expect(script).toContain(`['setSiteId',"1']);alert(1);//"]`);
+      expect(() => new Function('window', 'document', script as string)).not.toThrow();
+    });
+
+    it('should include additional trackers', () => {
+      const script = scriptFor({
+        siteId: '1',
+        matomoUrl: 'https://analytics.example.com',
+        additionalTrackers: [{ siteId: '2', trackerUrl: 'https://other.example.com/matomo.php' }],
+      });
+
+      expect(script).toContain(`['addTracker',"https://other.example.com/matomo.php","2"]`);
+    });
+
+    it('should not inject anything when matomoUrl is missing', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      process.env.NODE_ENV = 'production';
+
+      const plugin = pluginMatomo(mockContext, { siteId: '1' } as MatomoPluginOptions);
+
+      expect(plugin.injectHtmlTags?.()).toEqual({});
+      expect(plugin.getClientModules?.()).toEqual([]);
+    });
+
+    it('should not inject anything when neither siteId nor container is set', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      expect(scriptFor({ matomoUrl: 'https://analytics.example.com' })).toBeUndefined();
+    });
   });
 });
